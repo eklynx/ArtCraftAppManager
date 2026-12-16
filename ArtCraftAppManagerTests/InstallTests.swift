@@ -274,3 +274,83 @@ struct SchedulingTests {
         #expect(maxActive.value == 2)
     }
 }
+
+/// Records whether each call ran on the main thread.
+private final class ThreadProbeInstaller: InstallationManaging, @unchecked Sendable {
+    private(set) var onMain: [Bool] = []
+    var failure: ManagerError?
+    let result: InstalledApp
+    init(result: InstalledApp) { self.result = result }
+    private func probe() throws {
+        onMain.append(Thread.isMainThread)
+        if let failure { throw failure }
+    }
+    func install(_ release: Release, app: RegistryApp, to folder: URL, progress: @escaping (Double) -> Void) async throws -> InstalledApp {
+        try probe(); return result
+    }
+    func update(_ installed: InstalledApp, app: RegistryApp, to release: Release, progress: @escaping (Double) -> Void) async throws -> InstalledApp {
+        try probe(); return result
+    }
+    func uninstall(_ installed: InstalledApp, app: RegistryApp) async throws { try probe() }
+    func download(_ release: Release, app: RegistryApp, progress: @escaping (Double) -> Void) async throws { try probe() }
+}
+
+struct InstallWorkerTests {
+    @Test("REQ-INS-18 install, update, uninstall and download run off the main thread")
+    @MainActor
+    func offMain() async throws {
+        let app = makeApp(), release = makeRelease("0.15.0")
+        let installed = makeInstalled(app, url: URL(fileURLWithPath: "/tmp/x.app"), version: "0.14.0")
+        let probe = ThreadProbeInstaller(result: installed)
+        let worker = InstallWorker(installer: probe)
+        _ = try await worker.install(release, app: app, to: installed.url) { _ in }
+        _ = try await worker.update(installed, app: app, to: release) { _ in }
+        try await worker.uninstall(installed, app: app)
+        try await worker.download(release, app: app) { _ in }
+        #expect(probe.onMain == [false, false, false, false])
+    }
+
+    @Test("REQ-INS-18 errors from the wrapped installer pass through unchanged")
+    func errorsPropagate() async throws {
+        let app = makeApp(), release = makeRelease("0.15.0")
+        let installed = makeInstalled(app, url: URL(fileURLWithPath: "/tmp/x.app"), version: "0.14.0")
+        let probe = ThreadProbeInstaller(result: installed)
+        probe.failure = .checksumMismatch(app: app.displayName)
+        let worker = InstallWorker(installer: probe)
+        await #expect(throws: ManagerError.checksumMismatch(app: app.displayName)) {
+            _ = try await worker.update(installed, app: app, to: release) { _ in }
+        }
+    }
+}
+
+struct ProgressThrottleTests {
+    @Test("REQ-INS-18 a burst is throttled but the first and final values always arrive, in order")
+    func burst() {
+        let clock = Box(Date(timeIntervalSince1970: 0))
+        let seen = Box<[Double]>([])
+        let throttle = ProgressThrottle(interval: 0.1, now: { clock.value }, deliver: { seen.value.append($0) })
+        throttle(0)
+        for i in 1...50 {
+            clock.value = clock.value.addingTimeInterval(0.001)
+            throttle(Double(i) / 100)
+        }
+        clock.value = clock.value.addingTimeInterval(0.001)
+        throttle(1.0)
+        #expect(seen.value.first == 0)
+        #expect(seen.value.last == 1.0)
+        #expect(seen.value.count < 5)
+        #expect(seen.value == seen.value.sorted())
+    }
+
+    @Test("REQ-INS-18 values spaced beyond the interval are all delivered")
+    func spaced() {
+        let clock = Box(Date(timeIntervalSince1970: 0))
+        let seen = Box<[Double]>([])
+        let throttle = ProgressThrottle(interval: 0.1, now: { clock.value }, deliver: { seen.value.append($0) })
+        for value in [0.0, 0.2, 0.4] {
+            throttle(value)
+            clock.value = clock.value.addingTimeInterval(0.2)
+        }
+        #expect(seen.value == [0.0, 0.2, 0.4])
+    }
+}

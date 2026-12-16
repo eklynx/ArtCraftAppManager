@@ -158,3 +158,10 @@ Running log of decisions, changes and tradeoffs beyond the README. Dated 2026-10
 - The controller is not created in unit or UI test launches, so tests never change the Dock.
 - Not verified by eye: I have not watched the Dock in a running app; please check the manual steps in the PR.
 
+
+## Install/update off the main thread (REQ-INS-18)
+- Symptom: the UI froze while an App was updated. Cause (inferred from the code and build settings, not profiled): `AppModel`'s `work` closures are `@MainActor`, and with `SWIFT_APPROACHABLE_CONCURRENCY` the nonisolated async `DiskInstaller` runs on its caller's executor, so the app copy, `hdiutil` waits and the SHA256 read ran on main.
+- Fix: `InstallWorker` (an actor) wraps the `DiskInstaller` and `AppModel.makeInstaller()` returns it, so the manual and the auto-update paths both run off main.
+- Tradeoff (your decision): the blocking calls themselves (`Process.waitUntilExit`, `Data(contentsOf:)`, `copyItem`) are unchanged. They now tie up a background thread instead of the UI. Making them truly async and cancellable is left for later.
+- Progress is throttled to about 10 updates a second by `ProgressThrottle`; the first and final values always get through. No "Installing…" phase was added (REQ-INS-17 still describes one).
+- If the UI still hangs, profile next: `rebuildRows` and `SystemAppLookup` (`mdfind`) run on main and were not touched.

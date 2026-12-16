@@ -30,6 +30,7 @@
 - **REQ-INS-15** Run launches the shown copy via `NSWorkspace`. Open Location reveals it in Finder.
 - **REQ-INS-16** Operations on one App are serialised; different Apps may run concurrently (max 2 downloads at once).
 - **REQ-INS-17** Progress (download %, then "Installing…") is shown on the row; the row's buttons are disabled while busy, with a Cancel for the download phase. Cancel deletes the partial file.
+- **REQ-INS-18** Install, update, uninstall and download run off the main thread (on an `InstallWorker` actor), so the UI stays responsive while an App is copied or its disk image mounted. Progress reaches the UI at a bounded rate (about 10 updates a second) and always includes the first and final values.
 
 ## Error cases
 Disk full → `diskFull`; DMG won't mount → `mountFailed`; no `.app` in DMG → `bundleMissing`; offline → `offline`. All in [07](07-errors-and-status.md).
