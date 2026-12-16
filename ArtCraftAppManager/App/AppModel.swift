@@ -301,9 +301,7 @@ final class AppModel {
     func install(_ row: Row, to folder: URL) {
         guard let app = row.app, let release = latest[row.id] else { status.show(.releaseUnusable(app: row.name)); return }
         runOperation(row.id) { [self] in
-            let installed = try await makeInstaller().install(release, app: app, to: folder) { [weak self] value in
-                Task { @MainActor in self?.progress[row.id] = value }
-            }
+            let installed = try await makeInstaller().install(release, app: app, to: folder, progress: progressHandler(for: row.id))
             record(installed)
         }
     }
@@ -312,9 +310,7 @@ final class AppModel {
         guard let app = row.app, let installed = row.installed, let release = row.available else { return }
         if row.isRunning { status.show(.appRunning(app: row.name, operation: .update)); return }
         runOperation(row.id) { [self] in
-            let updated = try await makeInstaller().update(installed, app: app, to: release) { [weak self] value in
-                Task { @MainActor in self?.progress[row.id] = value }
-            }
+            let updated = try await makeInstaller().update(installed, app: app, to: release, progress: progressHandler(for: row.id))
             record(updated)
         }
     }
@@ -354,6 +350,14 @@ final class AppModel {
             self?.tasks[id] = nil
             self?.rebuildRows()
         }
+    }
+
+    /// Progress callback safe to call from the install actor: throttled, then applied on the main actor (REQ-INS-18).
+    private func progressHandler(for id: String) -> (Double) -> Void {
+        let throttle = ProgressThrottle { [weak self] value in
+            Task { @MainActor in self?.progress[id] = value }
+        }
+        return { throttle($0) }
     }
 
     private func record(_ installed: InstalledApp) {
@@ -440,10 +444,11 @@ final class AppModel {
                        runningBundleIDs: SystemAppLookup.runningBundleIDs)
     }
 
-    private func makeInstaller() -> DiskInstaller {
+    /// Installs run on an `InstallWorker` actor, off the main thread (REQ-INS-18).
+    private func makeInstaller() -> InstallationManaging {
         let transport = self.transport
         let state = self.state
-        return DiskInstaller(downloader: URLSessionDownloader(), mounter: HdiutilMounter(), trasher: FileManagerTrasher(),
+        let disk = DiskInstaller(downloader: URLSessionDownloader(), mounter: HdiutilMounter(), trasher: FileManagerTrasher(),
                              locator: makeLocator(), downloadFolder: downloadLocation,
                              checksumText: { release in
                                  guard let url = release.checksumURL else { return nil }
@@ -457,6 +462,7 @@ final class AppModel {
                                  if let published = release.publishedAt { saved.publishDates[key] = published }
                                  try? state.save(saved)
                              })
+        return InstallWorker(installer: disk)
     }
 
     fileprivate func report(_ error: ManagerError) { status.show(error) }

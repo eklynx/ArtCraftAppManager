@@ -23,3 +23,9 @@ Setup once: build and run the Manager from Xcode (or open the built `.app`). Hav
 | 14 | App and menu bar icon | Look at the Manager in the Dock, in Finder (Get Info) and the app switcher; turn on Launch at login and look at the menu bar. | The indigo rounded-box icon with four tiles appears in all places; the menu bar icon is the small full-colour version with transparent corners (no white square), and a count appears beside it when updates are available. | WIN-19, WIN-26 |
 
 Known limitation: login-launch detection uses the login-item Apple event and is best-effort; if the window appears at login, report it.
+
+## Install/update keeps the UI responsive (REQ-INS-18)
+1. Update or install a large App from the Manager.
+2. While it copies, scroll the list, switch tabs and open the menu bar menu.
+3. Expect: every interaction responds immediately and the row's progress bar keeps moving.
+4. Report back if anything stutters or freezes, and for how long.

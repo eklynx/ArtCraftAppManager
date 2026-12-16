@@ -1,6 +1,6 @@
 // SOURCE OF TRUTH (for humans and AI agents): the `Install` namespace contract.
 // Types: InstallationManaging, DiskImageMounting, Downloading, Trashing, AppLaunching.
-// Implementations: DiskInstaller.swift, HdiutilMounter.swift, OperationScheduler.swift, AppActions.swift, ChecksumList.swift, URLSessionDownloader.swift, FileManagerTrasher.swift, WorkspaceLauncher.swift, SystemAppLookup.swift.
+// Implementations: DiskInstaller.swift, HdiutilMounter.swift, OperationScheduler.swift, InstallWorker.swift, ProgressThrottle.swift, AppActions.swift, ChecksumList.swift, URLSessionDownloader.swift, FileManagerTrasher.swift, WorkspaceLauncher.swift, SystemAppLookup.swift.
 // Read the doc comments on each protocol (happy path + errors) before calling into this namespace,
 // and the governing spec: docs/specs/03-install-update.md. Other namespaces MUST go through these protocols.
 
